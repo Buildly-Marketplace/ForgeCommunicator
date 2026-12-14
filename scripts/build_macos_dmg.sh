@@ -2,11 +2,11 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-XCODE_PROJECT="$PROJECT_ROOT/native/ForgeApp/ForgeApp.xcodeproj"
-SCHEME="Forge_macOS"
+XCODE_PROJECT="$PROJECT_ROOT/native/ForgeInboxLite.xcodeproj"
+SCHEME="ForgeInboxLite"
 CONFIGURATION="Release"
 DERIVED_DATA="$PROJECT_ROOT/build/native-macos"
-APP_NAME="Forge"
+APP_NAME="ForgeCommunicator"
 APP_PATH="$DERIVED_DATA/Build/Products/$CONFIGURATION/${APP_NAME}.app"
 STAGING_DIR="$PROJECT_ROOT/build/macos-installer"
 DMG_NAME="Forge-macOS.dmg"
@@ -35,7 +35,7 @@ ln -s /Applications "$STAGING_DIR/Applications"
 rm -f "$DMG_PATH"
 
 hdiutil create \
-  -volname "Forge" \
+  -volname "ForgeCommunicator" \
   -srcfolder "$STAGING_DIR" \
   -ov \
   -format UDZO \
