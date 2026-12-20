@@ -79,6 +79,44 @@ async def get_mobile_user(
 
 MobileUser = Annotated[User, Depends(get_mobile_user)]
 
+
+async def require_channel_access(
+    workspace_id: int, channel_id: int, user: User, db: AsyncSession
+) -> Channel:
+    """Authorize `user` for a channel: workspace member, and — for private
+    channels and DMs — an actual member of that channel.
+
+    Every mobile endpoint that reads, writes, or marks-read a channel must go
+    through this. Checking workspace membership alone lets any workspace member
+    reach any private channel or DM by guessing its (sequential) id.
+    """
+    result = await db.execute(
+        select(Membership).where(
+            Membership.workspace_id == workspace_id, Membership.user_id == user.id,
+        )
+    )
+    if not result.scalar_one_or_none():
+        raise HTTPException(status_code=403, detail="Not a member")
+
+    result = await db.execute(
+        select(Channel).where(Channel.id == channel_id, Channel.workspace_id == workspace_id)
+    )
+    channel = result.scalar_one_or_none()
+    if not channel:
+        raise HTTPException(status_code=404, detail="Channel not found")
+
+    if channel.is_private or channel.is_dm:
+        result = await db.execute(
+            select(ChannelMembership.id).where(
+                ChannelMembership.channel_id == channel_id,
+                ChannelMembership.user_id == user.id,
+            )
+        )
+        if result.first() is None:
+            raise HTTPException(status_code=403, detail="Not a channel member")
+
+    return channel
+
 # ---------------------------------------------------------------------------
 # Pydantic schemas
 # ---------------------------------------------------------------------------
@@ -779,13 +817,7 @@ async def list_messages(
 ):
     """List messages in a channel (paginated, newest last)."""
     # Verify access
-    result = await db.execute(
-        select(Membership).where(
-            Membership.workspace_id == workspace_id, Membership.user_id == user.id,
-        )
-    )
-    if not result.scalar_one_or_none():
-        raise HTTPException(status_code=403, detail="Not a member")
+    await require_channel_access(workspace_id, channel_id, user, db)
 
     query = (
         select(Message)
@@ -837,13 +869,7 @@ async def get_thread(
     user: MobileUser, db: DBSession,
 ):
     """Get a thread (parent + replies)."""
-    result = await db.execute(
-        select(Membership).where(
-            Membership.workspace_id == workspace_id, Membership.user_id == user.id,
-        )
-    )
-    if not result.scalar_one_or_none():
-        raise HTTPException(status_code=403, detail="Not a member")
+    await require_channel_access(workspace_id, channel_id, user, db)
 
     # Parent
     result = await db.execute(
@@ -890,21 +916,7 @@ async def send_message(
 ):
     """Send a message in a channel."""
     # Verify membership
-    result = await db.execute(
-        select(Membership).where(
-            Membership.workspace_id == workspace_id, Membership.user_id == user.id,
-        )
-    )
-    if not result.scalar_one_or_none():
-        raise HTTPException(status_code=403, detail="Not a member")
-
-    # Verify channel exists in workspace
-    result = await db.execute(
-        select(Channel).where(Channel.id == channel_id, Channel.workspace_id == workspace_id)
-    )
-    channel = result.scalar_one_or_none()
-    if not channel:
-        raise HTTPException(status_code=404, detail="Channel not found")
+    channel = await require_channel_access(workspace_id, channel_id, user, db)
 
     msg = Message(
         channel_id=channel_id,
@@ -963,6 +975,7 @@ async def edit_message(
     user: MobileUser, body: SendMessageRequest, db: DBSession,
 ):
     """Edit a message (only the author can edit)."""
+    await require_channel_access(workspace_id, channel_id, user, db)
     result = await db.execute(
         select(Message)
         .where(Message.id == message_id, Message.channel_id == channel_id, Message.deleted_at == None)
@@ -998,6 +1011,7 @@ async def delete_message(
     user: MobileUser, db: DBSession,
 ):
     """Soft-delete a message (author or workspace admin)."""
+    await require_channel_access(workspace_id, channel_id, user, db)
     result = await db.execute(
         select(Message).where(
             Message.id == message_id, Message.channel_id == channel_id, Message.deleted_at == None,
@@ -1032,6 +1046,7 @@ async def mark_channel_read(
     user: MobileUser, db: DBSession,
 ):
     """Mark a channel as read (sets last_read_message_id to the latest message)."""
+    channel = await require_channel_access(workspace_id, channel_id, user, db)
     result = await db.execute(
         select(ChannelMembership).where(
             ChannelMembership.channel_id == channel_id,
@@ -1053,9 +1068,10 @@ async def mark_channel_read(
         if (cm.last_read_message_id or 0) < latest_id:
             cm.last_read_message_id = latest_id
             await db.commit()
-    else:
-        # No membership row yet (e.g. public channel the user only reads) —
-        # create one so the read cursor persists and badges actually clear.
+    elif not channel.is_private and not channel.is_dm:
+        # Public channel the user only reads: create a membership row so the
+        # read cursor persists. Never done for private channels/DMs — the
+        # access check above already guarantees those have a row.
         db.add(ChannelMembership(
             channel_id=channel_id,
             user_id=user.id,
@@ -1084,13 +1100,7 @@ async def toggle_reaction(
 ):
     """Toggle an emoji reaction on a message. Returns updated reaction list."""
     # Verify membership
-    result = await db.execute(
-        select(Membership).where(
-            Membership.workspace_id == workspace_id, Membership.user_id == user.id,
-        )
-    )
-    if not result.scalar_one_or_none():
-        raise HTTPException(status_code=403, detail="Not a member")
+    await require_channel_access(workspace_id, channel_id, user, db)
 
     # Verify message exists in channel
     result = await db.execute(
@@ -1133,6 +1143,18 @@ async def create_dm(
 ):
     """Create or find an existing DM channel with the given users."""
     all_user_ids = sorted(set([user.id] + user_ids))
+    if len(all_user_ids) < 2:
+        raise HTTPException(status_code=400, detail="Pick at least one other person")
+
+    # The caller and everyone they are adding must belong to this workspace.
+    result = await db.execute(
+        select(Membership.user_id).where(
+            Membership.workspace_id == workspace_id,
+            Membership.user_id.in_(all_user_ids),
+        )
+    )
+    if {row[0] for row in result.all()} != set(all_user_ids):
+        raise HTTPException(status_code=403, detail="Everyone in a DM must be a member of this workspace")
 
     # Check if DM already exists with exactly these members
     result = await db.execute(

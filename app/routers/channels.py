@@ -646,6 +646,14 @@ async def join_channel(
         )
     )
     if not result.scalar_one_or_none():
+        # Private channels and DMs are invite-only. Without this, any workspace
+        # member could join one by id and read everything in it.
+        if channel.is_private or channel.is_dm:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This channel is private",
+            )
+
         # Initialize the read cursor to the latest message so pre-join
         # history doesn't show up as unread.
         latest_result = await db.execute(
