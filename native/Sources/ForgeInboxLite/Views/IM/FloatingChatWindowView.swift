@@ -1,11 +1,12 @@
 import SwiftUI
-import AppKit
 
 // MARK: - FloatingChatWindowView
 
 struct FloatingChatWindowView: View {
     let conversation: CommunicatorConversation
     @ObservedObject var store: NativeCommunicatorStore
+    /// When set (iPhone navigation), a back chevron is shown in the title bar.
+    var onBack: (() -> Void)? = nil
 
     @State private var draft = ""
     @State private var isLoadingMessages = false
@@ -80,6 +81,16 @@ struct FloatingChatWindowView: View {
     private var titleBar: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
+                if let onBack {
+                    Button(action: onBack) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(ForgeTheme.primary)
+                            .frame(width: 28, height: 32)
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Button {
                     if profilePartner != nil { showProfile = true }
                 } label: {
@@ -189,7 +200,7 @@ struct FloatingChatWindowView: View {
                 appendSentMessage(sent)
             }
         }
-        NSWorkspace.shared.open(url)
+        PlatformURLOpener.open(url)
     }
 
     private func startFaceTimeCall() {
@@ -200,7 +211,7 @@ struct FloatingChatWindowView: View {
             .trimmingCharacters(in: .whitespaces)
             .addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
         if let url = URL(string: "facetime://\(address)") {
-            NSWorkspace.shared.open(url)
+            PlatformURLOpener.open(url)
         }
     }
 
@@ -319,12 +330,14 @@ struct FloatingChatWindowView: View {
             }
             .padding(10)
 
+            #if os(macOS)
             Text("Return to send  ·  ⇧ Return for a new line")
                 .font(.system(size: 9))
                 .foregroundStyle(ForgeTheme.silver.opacity(0.35))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 6)
+            #endif
         }
         .background(ForgeTheme.dark950)
     }
@@ -338,6 +351,7 @@ struct FloatingChatWindowView: View {
             .background(.clear)
             .frame(minHeight: 20, maxHeight: 88)
 
+        #if os(macOS)
         if #available(macOS 14.0, *) {
             editor.onKeyPress(keys: [.return], phases: .down) { press in
                 // Shift+Return inserts a newline; plain Return sends.
@@ -349,6 +363,10 @@ struct FloatingChatWindowView: View {
             // macOS 13: no onKeyPress — ⌘Return still sends via the button shortcut.
             editor
         }
+        #else
+        // iOS/iPadOS: Return inserts a newline; the send button sends.
+        editor
+        #endif
     }
 
     // MARK: - Actions

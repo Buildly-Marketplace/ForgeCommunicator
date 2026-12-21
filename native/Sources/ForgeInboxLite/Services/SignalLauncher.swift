@@ -10,6 +10,9 @@ struct SignalLauncher {
     private static let signalBinaryPath = "/Applications/Signal.app/Contents/MacOS/Signal"
 
     static func launch(account: Account) -> SignalLaunchResult {
+        #if os(iOS)
+        return .signalNotInstalled
+        #else
         guard FileManager.default.fileExists(atPath: signalBinaryPath) else {
             return .signalNotInstalled
         }
@@ -23,5 +26,6 @@ struct SignalLauncher {
         } catch {
             return .failed(error)
         }
+        #endif
     }
 }

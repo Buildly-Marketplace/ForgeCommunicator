@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 import AppKit
 
@@ -88,3 +89,4 @@ private final class WindowCloseDelegate: NSObject, NSWindowDelegate {
         }
     }
 }
+#endif

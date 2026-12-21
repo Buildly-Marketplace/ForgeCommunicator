@@ -114,7 +114,11 @@ struct ConversationRailView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        #if os(macOS)
         .frame(minWidth: 220, idealWidth: 260, maxWidth: 300)
+        #else
+        .frame(maxWidth: .infinity)
+        #endif
         .background(ForgeTheme.dark900)
         .onReceive(NotificationCenter.default.publisher(for: .forgeWebSourceUnread)) { note in
             guard

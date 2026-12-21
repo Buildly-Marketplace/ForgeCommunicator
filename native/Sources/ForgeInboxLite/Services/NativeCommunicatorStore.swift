@@ -1,14 +1,6 @@
 import Foundation
 import UserNotifications
 import AuthenticationServices
-import AppKit
-
-// Provides the NSWindow anchor required by ASWebAuthenticationSession on macOS.
-private final class OAuthWindowAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first ?? NSWindow()
-    }
-}
 
 @MainActor
 final class NativeCommunicatorStore: ObservableObject {
@@ -41,6 +33,7 @@ final class NativeCommunicatorStore: ObservableObject {
     private var pollingTask: Task<Void, Never>?
     private var conversationSnapshotByChannelID: [Int: ConversationSnapshot] = [:]
     private var hasPrimedNotificationSnapshot = false
+    private var pushTokenObserver: NSObjectProtocol?
 
     init(source: Source, onProviderConfigUpdate: ((Data?) -> Void)? = nil) {
         self.source = source
@@ -51,10 +44,40 @@ final class NativeCommunicatorStore: ObservableObject {
         self.token = config.mobileAccessToken
         self.currentUserDisplayName = nil
         self.email = ""
+
+        // When iOS hands the app a (new) APNs token after we're already signed in, tell the server.
+        pushTokenObserver = NotificationCenter.default.addObserver(
+            forName: .forgePushTokenUpdated, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.registerDeviceForPush() }
+        }
     }
 
     deinit {
         pollingTask?.cancel()
+        if let pushTokenObserver { NotificationCenter.default.removeObserver(pushTokenObserver) }
+    }
+
+    /// Registers this device's APNs token with the server so it gets push
+    /// notifications. No-op until both a sign-in and a device token exist.
+    func registerDeviceForPush() {
+        guard let token, let deviceToken = PushRegistration.shared.deviceToken,
+              let client = try? CommunicatorAPIClient(serverURL: serverURL) else { return }
+        let registration = PushRegistration.shared
+        Task {
+            do {
+                try await client.registerDevice(
+                    token: token,
+                    deviceToken: deviceToken,
+                    platform: registration.platform,
+                    environment: registration.environment,
+                    deviceName: registration.deviceName,
+                    bundleID: Bundle.main.bundleIdentifier
+                )
+            } catch {
+                print("[Push] device registration failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     func updateServerURL(_ value: String) {
@@ -82,6 +105,7 @@ final class NativeCommunicatorStore: ObservableObject {
             email = auth.user.email
             password = ""
             persistConfig()
+            registerDeviceForPush()
             try await refreshAll()
             startPolling()
         } catch {
@@ -90,6 +114,11 @@ final class NativeCommunicatorStore: ObservableObject {
     }
 
     func signOut() {
+        if let token, let deviceToken = PushRegistration.shared.deviceToken,
+           let client = try? CommunicatorAPIClient(serverURL: serverURL) {
+            Task { try? await client.unregisterDevice(token: token, deviceToken: deviceToken) }
+        }
+
         token = nil
         conversations = []
         selectedConversationID = nil
@@ -150,6 +179,7 @@ final class NativeCommunicatorStore: ObservableObject {
             email = profile.email
             password = ""
             persistConfig()
+            registerDeviceForPush()
             try await refreshAll()
             startPolling()
         } catch {
@@ -163,6 +193,7 @@ final class NativeCommunicatorStore: ObservableObject {
 
     func onAppear() {
         guard let token else { return }
+        registerDeviceForPush()
         Task {
             if currentUserID == nil {
                 if let client = try? CommunicatorAPIClient(serverURL: serverURL),

@@ -49,12 +49,16 @@ final class KeychainKeyStore {
     }
 
     private var shouldUseKeychain: Bool {
+        #if os(iOS)
+        return true
+        #else
         let bundleURL = Bundle.main.bundleURL
         let signatureFile = bundleURL
             .appendingPathComponent("Contents", isDirectory: true)
             .appendingPathComponent("_CodeSignature", isDirectory: true)
             .appendingPathComponent("CodeResources", isDirectory: false)
         return fileManager.fileExists(atPath: signatureFile.path)
+        #endif
     }
 
     // MARK: - Keychain (best-effort)

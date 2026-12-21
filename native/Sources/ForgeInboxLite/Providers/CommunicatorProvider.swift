@@ -110,7 +110,9 @@ private final class CommunicatorWebSessionManager {
 
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.allowsBackForwardNavigationGestures = true
+        #if os(macOS)
         view.allowsMagnification = true
+        #endif
 
         notificationTrackers[source.id] = CommunicatorTitleNotificationTracker(
             source: source,
@@ -122,17 +124,11 @@ private final class CommunicatorWebSessionManager {
     }
 }
 
-private struct CommunicatorWebContainerView: NSViewRepresentable {
+private struct CommunicatorWebContainerView: View {
     let webView: WKWebView
 
-    func makeNSView(context: Context) -> WebViewHostContainer {
-        let container = WebViewHostContainer()
-        container.host(webView)
-        return container
-    }
-
-    func updateNSView(_ nsView: WebViewHostContainer, context: Context) {
-        nsView.host(webView)
+    var body: some View {
+        AccountWebContainerView(webView: webView)
     }
 }
 

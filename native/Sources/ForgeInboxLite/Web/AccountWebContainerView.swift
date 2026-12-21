@@ -1,5 +1,10 @@
 import SwiftUI
 import WebKit
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 extension Notification.Name {
     /// Posted by WebTitleNotificationTracker when a WKWebView source gains unread messages.
@@ -38,9 +43,11 @@ final class WebSessionManager {
 
         let view = WKWebView(frame: .zero, configuration: config)
         view.allowsBackForwardNavigationGestures = true
-        view.allowsMagnification = true
         view.customUserAgent = desktopSafariUserAgent
+        #if os(macOS)
+        view.allowsMagnification = true
         view.setValue(true, forKey: "drawsBackground")
+        #endif
 
         if #unavailable(macOS 14.0) {
             let delegate = SessionNavigationDelegate(account: account)
@@ -212,6 +219,7 @@ private struct CodableCookie: Codable {
 
 
 
+#if os(macOS)
 struct AccountWebContainerView: NSViewRepresentable {
     let webView: WKWebView
 
@@ -225,8 +233,23 @@ struct AccountWebContainerView: NSViewRepresentable {
         nsView.host(webView)
     }
 }
+#else
+struct AccountWebContainerView: UIViewRepresentable {
+    let webView: WKWebView
 
-final class WebViewHostContainer: NSView {
+    func makeUIView(context: Context) -> WebViewHostContainer {
+        let container = WebViewHostContainer()
+        container.host(webView)
+        return container
+    }
+
+    func updateUIView(_ uiView: WebViewHostContainer, context: Context) {
+        uiView.host(webView)
+    }
+}
+#endif
+
+final class WebViewHostContainer: PlatformView {
     private weak var hostedView: WKWebView?
 
     func host(_ webView: WKWebView) {

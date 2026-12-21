@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 
 struct AddAccountSheet: View {
     enum Mode {
@@ -60,7 +62,11 @@ struct AddAccountSheet: View {
                             }
                         }
                         .labelsHidden()
+                        #if os(macOS)
                         .pickerStyle(.segmented)
+                        #else
+                        .pickerStyle(.menu)
+                        #endif
                     }
                 }
 
@@ -84,15 +90,24 @@ struct AddAccountSheet: View {
                 }
             }
             .padding(20)
+            #if os(macOS)
             .frame(width: 380)
+            #else
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 16)
+            #endif
             .forgeGlassSurface()
         }
+        #if os(macOS)
         .frame(width: 420)
+        #endif
         .preferredColorScheme(.dark)
         .onAppear {
             // Re-activate the app (needed when launched from terminal without a bundle)
             // and delay focus so the sheet window is fully key before we request it.
+            #if os(macOS)
             NSApp.activate(ignoringOtherApps: true)
+            #endif
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 nameFieldFocused = true
             }

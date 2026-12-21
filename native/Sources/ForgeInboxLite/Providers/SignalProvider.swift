@@ -21,7 +21,19 @@ private struct SignalLaunchView: View {
     private let signalWebURL = URL(string: "https://www.signal.org")!
 
     private var signalDesktopInstalled: Bool {
+        #if os(macOS)
         FileManager.default.fileExists(atPath: signalDesktopPath)
+        #else
+        false
+        #endif
+    }
+
+    private var signalExplainer: String {
+        #if os(macOS)
+        "Signal requires a native desktop app — there's no usable web client. Launch Signal Desktop if installed, or download it from signal.org."
+        #else
+        "Signal has no usable web client — use the Signal app on this device, or get it from signal.org."
+        #endif
     }
 
     var body: some View {
@@ -36,7 +48,7 @@ private struct SignalLaunchView: View {
                     .font(.title2.bold())
                     .foregroundStyle(.white)
 
-                Text("Signal requires a native desktop app — there's no usable web client. Launch Signal Desktop if installed, or download it from signal.org.")
+                Text(signalExplainer)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -55,7 +67,7 @@ private struct SignalLaunchView: View {
                     .controlSize(.large)
 
                     Button {
-                        NSWorkspace.shared.open(URL(string: "https://signal.org/download/")!)
+                        PlatformURLOpener.open(URL(string: "https://signal.org/download/")!)
                     } label: {
                         Label("signal.org", systemImage: "safari")
                             .frame(maxWidth: 260)
@@ -64,9 +76,9 @@ private struct SignalLaunchView: View {
                     .controlSize(.large)
                 } else {
                     Button {
-                        NSWorkspace.shared.open(URL(string: "https://signal.org/download/")!)
+                        PlatformURLOpener.open(URL(string: "https://signal.org/download/")!)
                     } label: {
-                        Label("Download Signal Desktop", systemImage: "arrow.down.circle")
+                        Label(signalDownloadLabel, systemImage: "arrow.down.circle")
                             .frame(maxWidth: 260)
                     }
                     .buttonStyle(.borderedProminent)
@@ -82,11 +94,19 @@ private struct SignalLaunchView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var signalDownloadLabel: String {
+        #if os(macOS)
+        "Download Signal Desktop"
+        #else
+        "Get Signal"
+        #endif
+    }
+
     private func launchSignalDesktop() {
         switch SignalLauncher.launch(account: source) {
         case .launched: break
         case .signalNotInstalled:
-            NSWorkspace.shared.open(URL(string: "https://signal.org/download/")!)
+            PlatformURLOpener.open(URL(string: "https://signal.org/download/")!)
         case .failed(let error):
             print("[SignalProvider] Failed to launch Signal Desktop: \(error)")
         }

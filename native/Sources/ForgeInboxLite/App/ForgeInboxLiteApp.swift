@@ -1,106 +1,7 @@
+#if os(macOS)
 import SwiftUI
 import AppKit
 import UserNotifications
-
-extension Notification.Name {
-    static let forgeOpenWorkspace = Notification.Name("forge.openWorkspace")
-    /// userInfo key "sourceID": UUID — open workspace and select this source
-    static let forgeOpenWorkspaceSource = Notification.Name("forge.openWorkspaceSource")
-    /// userInfo key "sourceID": UUID — select this source inside the workspace shell
-    static let forgeSelectSource = Notification.Name("forge.selectSource")
-}
-
-// MARK: - RailHostView
-// A self-contained SwiftUI view that owns AccountStore and a per-source
-// NativeCommunicatorStore, suitable for embedding in the floating rail panel.
-
-private struct RailHostView: View {
-    @StateObject private var accountStore = AccountStore()
-    @State private var communicatorStore: NativeCommunicatorStore?
-
-    var body: some View {
-        Group {
-            if let store = communicatorStore {
-                RailStoreView(
-                    store: store,
-                    accountStore: accountStore,
-                    onOpenSettings: {
-                        NotificationCenter.default.post(name: .forgeOpenWorkspace, object: nil)
-                    }
-                )
-            } else {
-                // No communicator source at all — prompt to open settings to add one
-                VStack(spacing: 14) {
-                    ForgeLogoIcon(size: 36)
-                    Text("No Forge server")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(ForgeTheme.white)
-                    Text("Add a Forge Communicator source in Settings.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(ForgeTheme.silver.opacity(0.55))
-                        .multilineTextAlignment(.center)
-                    Button("Open Settings") {
-                        NotificationCenter.default.post(name: .forgeOpenWorkspace, object: nil)
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(ForgeTheme.primary)
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .onAppear { accountStore.load() }
-        .onChange(of: accountStore.accounts) { accounts in
-            guard communicatorStore == nil else { return }
-            if let source = accounts.first(where: { $0.type == .communicator }) {
-                let s = NativeCommunicatorStore(source: source)
-                communicatorStore = s
-                s.onAppear()
-            }
-        }
-        .onChange(of: accountStore.selectedAccountID) { _ in
-            guard let source = accountStore.accounts.first(where: { $0.type == .communicator }),
-                  communicatorStore == nil else { return }
-            let s = NativeCommunicatorStore(source: source)
-            communicatorStore = s
-            s.onAppear()
-        }
-    }
-}
-
-/// Holds a live NativeCommunicatorStore as @ObservedObject so SwiftUI re-renders on changes.
-private struct RailStoreView: View {
-    @ObservedObject var store: NativeCommunicatorStore
-    @ObservedObject var accountStore: AccountStore
-    var onOpenSettings: () -> Void
-
-    private var selectedSourceBinding: Binding<UUID?> {
-        Binding(
-            get: { accountStore.selectedAccountID },
-            set: { id in
-                if let id { accountStore.selectAccount(id: id) }
-            }
-        )
-    }
-
-    var body: some View {
-        if store.token != nil {
-            ConversationRailView(
-                store: store,
-                accountStore: accountStore,
-                selectedSourceID: selectedSourceBinding,
-                onOpenConversation: { conversation in
-                    IMWindowManager.shared.openConversation(conversation, store: store)
-                },
-                onOpenSettings: onOpenSettings,
-                onCompose: onOpenSettings
-            )
-        } else {
-            RailLoginView(store: store, onOpenSettings: onOpenSettings)
-        }
-    }
-}
 
 // MARK: - RailWindowController
 
@@ -138,7 +39,9 @@ final class RailWindowController: NSObject {
         // Persist frame whenever the user resizes or moves.
         p.setFrameAutosaveName("ForgeRailPanel")
 
-        let hosting = NSHostingView(rootView: RailHostView())
+        let hosting = NSHostingView(rootView: RailHostView(onOpenConversation: { store, conversation in
+            IMWindowManager.shared.openConversation(conversation, store: store)
+        }))
         hosting.autoresizingMask = [.width, .height]
         p.contentView = hosting
 
@@ -302,3 +205,4 @@ struct ForgeInboxLiteApp: App {
         }
     }
 }
+#endif

@@ -165,6 +165,36 @@ struct CommunicatorAPIClient {
         _ = try await performRaw(request)
     }
 
+    func registerDevice(
+        token: String,
+        deviceToken: String,
+        platform: String,
+        environment: String,
+        deviceName: String,
+        bundleID: String?
+    ) async throws {
+        var request = URLRequest(url: endpoint("/mobile/v1/push/devices"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        var body: [String: String] = [
+            "token": deviceToken,
+            "platform": platform,
+            "environment": environment,
+            "device_name": deviceName,
+        ]
+        if let bundleID { body["bundle_id"] = bundleID }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        _ = try await performRaw(request)
+    }
+
+    func unregisterDevice(token: String, deviceToken: String) async throws {
+        var request = URLRequest(url: endpoint("/mobile/v1/push/devices/\(deviceToken)"))
+        request.httpMethod = "DELETE"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        _ = try await performRaw(request)
+    }
+
     func listMembers(token: String, workspaceID: Int) async throws -> [CommunicatorMemberProfile] {
         var request = URLRequest(url: endpoint("/mobile/v1/workspaces/\(workspaceID)/members"))
         request.httpMethod = "GET"

@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 import AppKit
 
@@ -226,3 +227,4 @@ struct MenuBarPopoverView: View {
         NSApp.windows.first?.makeKeyAndOrderFront(nil)
     }
 }
+#endif

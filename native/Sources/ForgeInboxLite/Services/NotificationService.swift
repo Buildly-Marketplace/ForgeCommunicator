@@ -120,6 +120,14 @@ private final class NotificationCenterDelegate: NSObject, UNUserNotificationCent
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        #if os(iOS)
+        // While the app is open its own 5s poll already raises a local banner for the
+        // same message; showing Apple's push as well would notify twice.
+        if notification.request.trigger is UNPushNotificationTrigger {
+            completionHandler([])
+            return
+        }
+        #endif
         // Show banner + sound while the app is in the foreground; skip badge increment
         // since the dock badge is managed by applicationDidBecomeActive.
         completionHandler([.banner, .list, .sound])
@@ -132,6 +140,14 @@ private final class NotificationCenterDelegate: NSObject, UNUserNotificationCent
     ) {
         // Clear the dock badge when the user taps a notification.
         center.setBadgeCount(0) { _ in }
+
+        // Push payloads carry the conversation they belong to; open it.
+        let info = response.notification.request.content.userInfo
+        if let channelID = (info["channel_id"] as? Int) ?? (info["channel_id"] as? NSNumber)?.intValue {
+            NotificationCenter.default.post(
+                name: .forgeOpenConversation, object: nil, userInfo: ["channelID": channelID]
+            )
+        }
         completionHandler()
     }
 }

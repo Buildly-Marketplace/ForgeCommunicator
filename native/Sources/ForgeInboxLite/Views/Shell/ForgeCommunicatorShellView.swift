@@ -5,71 +5,29 @@ struct ForgeCommunicatorShellView: View {
     @StateObject private var store = AccountStore()
     @State private var webSessionManager = WebSessionManager()
     @State private var showingAddSheet = false
+    /// iPhone (compact width): whether the selected source is pushed full-screen.
+    @State private var showingSourceDetail = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    /// Side-by-side sidebar + content on Mac and iPad; list-then-push on iPhone.
+    private var usesStackNavigation: Bool {
+        #if os(iOS)
+        return horizontalSizeClass == .compact
+        #else
+        return false
+        #endif
+    }
 
     var body: some View {
         ZStack {
             ForgeBackgroundLayer()
 
-            HStack(spacing: 0) {
-                ZStack {
-                    SidebarStarfieldBackground()
-
-                    VStack(spacing: 0) {
-                        sidebarHeader
-
-                        ScrollView {
-                            VStack(spacing: 4) {
-                                ForEach(store.sources) { source in
-                                    sourceRow(source)
-                                        .onTapGesture {
-                                            store.selectAccount(id: source.id)
-                                        }
-                                        .contextMenu {
-                                            Button("Rename") {}
-                                            if source.type == .telegram {
-                                                Button("Reset Telegram Session", role: .destructive) {
-                                                    resetWebSession(for: source)
-                                                }
-                                            }
-                                            if source.type == .whatsapp {
-                                                Button("Reset WhatsApp Session", role: .destructive) {
-                                                    resetWebSession(for: source)
-                                                }
-                                            }
-                                            Button("Remove", role: .destructive) {
-                                                store.removeAccount(id: source.id)
-                                            }
-                                        }
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                        }
-
-                        Spacer(minLength: 0)
-                    }
+            Group {
+                if usesStackNavigation {
+                    compactShell
+                } else {
+                    splitShell
                 }
-                .frame(minWidth: 240, idealWidth: 280, maxWidth: 320)
-
-                Rectangle()
-                    .fill(Color.white.opacity(0.10))
-                    .frame(width: 1)
-
-                Group {
-                    if let source = store.selectedSource ?? store.sources.first {
-                        providerView(for: source)
-                            .id("source-\(source.id.uuidString)")
-                            .onAppear {
-                                if store.selectedSourceID != source.id {
-                                    store.selectAccount(id: source.id)
-                                }
-                            }
-                    } else {
-                        emptyState
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(ForgeTheme.dark950)
             }
             .tint(ForgeTheme.primary)
         }
@@ -85,7 +43,100 @@ struct ForgeCommunicatorShellView: View {
         .onReceive(NotificationCenter.default.publisher(for: .forgeSelectSource)) { note in
             guard let id = note.userInfo?["sourceID"] as? UUID else { return }
             store.selectAccount(id: id)
+            if usesStackNavigation { showingSourceDetail = true }
         }
+    }
+
+    // MARK: - Layouts
+
+    private var splitShell: some View {
+        HStack(spacing: 0) {
+            sidebarColumn
+                .frame(minWidth: 240, idealWidth: 280, maxWidth: 320)
+
+            Rectangle()
+                .fill(Color.white.opacity(0.10))
+                .frame(width: 1)
+
+            detailColumn
+        }
+    }
+
+    private var compactShell: some View {
+        NavigationStack {
+            sidebarColumn
+                .navigationDestination(isPresented: $showingSourceDetail) {
+                    detailColumn
+                        .navigationTitle(store.selectedSource?.displayName ?? "Source")
+                        #if os(iOS)
+                        .navigationBarTitleDisplayMode(.inline)
+                        #endif
+                }
+        }
+    }
+
+    private var sidebarColumn: some View {
+        ZStack {
+            SidebarStarfieldBackground()
+
+            VStack(spacing: 0) {
+                sidebarHeader
+
+                if store.sources.isEmpty && usesStackNavigation {
+                    emptyState
+                }
+
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(store.sources) { source in
+                            sourceRow(source)
+                                .onTapGesture {
+                                    store.selectAccount(id: source.id)
+                                    if usesStackNavigation { showingSourceDetail = true }
+                                }
+                                .contextMenu {
+                                    Button("Rename") {}
+                                    if source.type == .telegram {
+                                        Button("Reset Telegram Session", role: .destructive) {
+                                            resetWebSession(for: source)
+                                        }
+                                    }
+                                    if source.type == .whatsapp {
+                                        Button("Reset WhatsApp Session", role: .destructive) {
+                                            resetWebSession(for: source)
+                                        }
+                                    }
+                                    Button("Remove", role: .destructive) {
+                                        store.removeAccount(id: source.id)
+                                    }
+                                }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                }
+
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private var detailColumn: some View {
+        Group {
+            if let source = store.selectedSource ?? store.sources.first {
+                providerView(for: source)
+                    .id("source-\(source.id.uuidString)")
+                    .onAppear {
+                        if store.selectedSourceID != source.id {
+                            store.selectAccount(id: source.id)
+                        }
+                    }
+            } else {
+                emptyState
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ForgeTheme.dark950)
     }
 
     // MARK: - Provider views
