@@ -23,6 +23,7 @@ from app.models.reaction import MessageReaction
 from app.models.api_token import APIToken
 from app.models.agent_integration import AgentIntegration
 from app.models.agent_handoff import AgentHandoff, HandoffStatus
+from app.models.device_token import DeviceToken
 from app.models.ai_agent import (
     AIAgent,
     AIConversation,
@@ -69,6 +70,7 @@ __all__ = [
     "MessageReaction",
     "AgentIntegration",
     "AgentHandoff",
+    "DeviceToken",
     "HandoffStatus",
     "AIAgent",
     "AIConversation",

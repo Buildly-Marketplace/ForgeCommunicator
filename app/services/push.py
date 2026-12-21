@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.push_subscription import PushSubscription
+from app.services.apns import apns_service
 from app.models.user import User
 from app.settings import settings
 
@@ -50,6 +51,31 @@ class PushNotificationService:
             logger.warning("Push notifications disabled - VAPID keys not configured")
     
     async def send_notification(
+        self,
+        db: AsyncSession,
+        user_id: int,
+        title: str,
+        body: str,
+        url: Optional[str] = None,
+        icon: Optional[str] = None,
+        tag: Optional[str] = None,
+        data: Optional[dict] = None,
+    ) -> int:
+        """Notify every device a user has: browsers/PWAs via Web Push and the
+        native iOS/macOS apps via APNs. Either channel being unconfigured just
+        skips it. Returns the number of deliveries accepted across both.
+
+        `data` carries routing info (workspace_id, channel_id, message_id) that
+        the native app uses to open the right conversation when tapped.
+        """
+        sent = await self._send_web_push(db, user_id, title, body, url=url, icon=icon, tag=tag)
+        thread_id = f"channel-{data['channel_id']}" if data and data.get("channel_id") else None
+        sent += await apns_service.send_to_user(
+            db, user_id, title, body, thread_id=thread_id, data=data, collapse_id=tag
+        )
+        return sent
+
+    async def _send_web_push(
         self,
         db: AsyncSession,
         user_id: int,
@@ -177,6 +203,7 @@ class PushNotificationService:
             title=f"{sender_name} mentioned you in {channel_name}",
             body=message_preview[:100],
             url=f"/workspaces/{workspace_id}/channels/{channel_id}",
+            data={"workspace_id": workspace_id, "channel_id": channel_id, "message_id": message_id},
             tag=f"mention-{channel_id}-{message_id}" if message_id else f"mention-{channel_id}-{__import__('time').time_ns()}",
         )
     
@@ -201,6 +228,7 @@ class PushNotificationService:
             title=f"{sender_name} in {channel_name}",
             body=message_preview[:100],
             url=f"/workspaces/{workspace_id}/channels/{channel_id}",
+            data={"workspace_id": workspace_id, "channel_id": channel_id, "message_id": message_id},
             tag=f"channel-{channel_id}-{message_id}" if message_id else f"channel-{channel_id}-{__import__('time').time_ns()}",
         )
 
@@ -231,6 +259,7 @@ class PushNotificationService:
             title=title,
             body=message_preview[:100],
             url=f"/workspaces/{workspace_id}/channels/{channel_id}",
+            data={"workspace_id": workspace_id, "channel_id": channel_id, "message_id": message_id},
             tag=f"dm-{channel_id}-{message_id}" if message_id else f"dm-{channel_id}-{__import__('time').time_ns()}",
         )
 

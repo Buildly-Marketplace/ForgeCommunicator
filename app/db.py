@@ -123,6 +123,7 @@ async def init_db() -> None:
                     api_token,
                     artifact,
                     channel,
+                    device_token,
                     membership,
                     message,
                     product,
@@ -255,6 +256,21 @@ async def init_db() -> None:
                     "CREATE INDEX IF NOT EXISTS ix_agent_handoffs_channel_id ON agent_handoffs(channel_id)",
                     "CREATE INDEX IF NOT EXISTS ix_agent_handoffs_to_agent_id ON agent_handoffs(to_agent_id)",
                     "CREATE INDEX IF NOT EXISTS ix_agent_handoffs_status ON agent_handoffs(status)",
+                    # APNs device tokens for native push (added 2026-12-20)
+                    """CREATE TABLE IF NOT EXISTS device_tokens (
+                        id SERIAL PRIMARY KEY,
+                        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                        token VARCHAR(200) NOT NULL UNIQUE,
+                        platform VARCHAR(10) NOT NULL DEFAULT 'ios',
+                        environment VARCHAR(12) NOT NULL DEFAULT 'production',
+                        bundle_id VARCHAR(200),
+                        device_name VARCHAR(100),
+                        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                        last_registered_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+                        created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+                        updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+                    )""",
+                    "CREATE INDEX IF NOT EXISTS ix_device_tokens_user_id ON device_tokens(user_id)",
                 ]
                 
                 for migration in migrations:

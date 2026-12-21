@@ -413,6 +413,18 @@ async def agent_post_message(
     await db.commit()
     await db.refresh(msg)
 
+    from app.services.message_notifications import schedule_message_notifications
+
+    schedule_message_notifications(
+        message_id=msg.id,
+        channel_id=channel_id,
+        workspace_id=agent.workspace_id,
+        sender_user_id=None,
+        sender_name=agent.name,
+        body=msg.body,
+        parent_id=msg.parent_id,
+    )
+
     return AgentMessageResponse(
         id=msg.id, channel_id=msg.channel_id, body=msg.body,
         created_at=msg.created_at, agent_name=agent.name, kind="chat",

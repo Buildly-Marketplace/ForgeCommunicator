@@ -11,6 +11,7 @@ Provides token-authenticated JSON endpoints for:
 All endpoints use Bearer token auth via the Authorization header.
 """
 
+import re
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -24,6 +25,7 @@ from sqlalchemy.orm import selectinload
 from app.db import async_session_maker, get_db
 from app.deps import DBSession
 from app.models.channel import Channel
+from app.models.device_token import DeviceToken
 from app.models.membership import ChannelMembership, Membership, MembershipRole
 from app.models.message import Message
 from app.models.reaction import MessageReaction
@@ -938,6 +940,19 @@ async def send_message(
     await db.commit()
     await db.refresh(msg, attribute_names=["user"])
 
+    # Web push + native (APNs) notifications for DMs, @mentions and opted-in members.
+    from app.services.message_notifications import schedule_message_notifications
+
+    schedule_message_notifications(
+        message_id=msg.id,
+        channel_id=channel_id,
+        workspace_id=workspace_id,
+        sender_user_id=user.id,
+        sender_name=user.display_name,
+        body=msg.body,
+        parent_id=body.parent_id,
+    )
+
     # Broadcast via WebSocket (fire and forget)
     # The existing WS system sends HTML; native clients will get updates
     # via their own WS connection or push notifications
@@ -1127,6 +1142,66 @@ async def toggle_reaction(
     # Return updated reaction list
     reactions_map = await _load_reactions(db, [message_id], user.id)
     return reactions_map.get(message_id, [])
+
+
+# ---------------------------------------------------------------------------
+# Push notification devices (APNs)
+# ---------------------------------------------------------------------------
+
+
+_APNS_TOKEN_RE = re.compile(r"^[0-9a-fA-F]{32,200}$")
+
+
+class RegisterDeviceRequest(BaseModel):
+    token: str = Field(..., description="Hex APNs device token from the OS")
+    platform: str = Field("ios", description="ios | macos")
+    environment: str = Field("production", description="sandbox (dev-signed builds) | production (TestFlight/App Store)")
+    device_name: str | None = None
+    bundle_id: str | None = None
+
+
+@router.post("/push/devices", status_code=204)
+async def register_push_device(body: RegisterDeviceRequest, user: MobileUser, db: DBSession):
+    """Register (or refresh) this device for native push notifications.
+
+    Called by the app after sign-in and whenever iOS hands it a new token. A
+    token belongs to exactly one user: signing in as someone else on the same
+    device moves it, so the previous user stops receiving that device's pushes.
+    """
+    token = body.token.strip().lower()
+    if not _APNS_TOKEN_RE.match(token):
+        raise HTTPException(status_code=400, detail="Invalid device token")
+    if body.platform not in ("ios", "macos"):
+        raise HTTPException(status_code=400, detail="platform must be ios or macos")
+    if body.environment not in ("sandbox", "production"):
+        raise HTTPException(status_code=400, detail="environment must be sandbox or production")
+
+    result = await db.execute(select(DeviceToken).where(DeviceToken.token == token))
+    device = result.scalar_one_or_none()
+    now = datetime.now(timezone.utc)
+    if device is None:
+        device = DeviceToken(token=token, user_id=user.id)
+        db.add(device)
+    device.user_id = user.id
+    device.platform = body.platform
+    device.environment = body.environment
+    device.device_name = (body.device_name or "")[:100] or None
+    device.bundle_id = (body.bundle_id or "")[:200] or None
+    device.is_active = True
+    device.last_registered_at = now
+    await db.commit()
+
+
+@router.delete("/push/devices/{token}", status_code=204)
+async def unregister_push_device(token: str, user: MobileUser, db: DBSession):
+    """Stop pushing to this device for the signed-in user (call on sign-out)."""
+    result = await db.execute(
+        select(DeviceToken).where(DeviceToken.token == token.strip().lower(), DeviceToken.user_id == user.id)
+    )
+    device = result.scalar_one_or_none()
+    if device is not None:
+        await db.delete(device)
+        await db.commit()
 
 
 # ---------------------------------------------------------------------------

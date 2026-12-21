@@ -178,6 +178,15 @@ class Settings(BaseSettings):
     vapid_public_key: str | None = None
     vapid_private_key: str | None = None
     vapid_contact_email: str = "admin@buildly.io"
+
+    # Apple Push Notification service (native iOS/macOS apps).
+    # Token-based auth: create an APNs key (.p8) under Certificates, Identifiers
+    # & Profiles > Keys in the Apple Developer portal. All three of key id, team
+    # id and key contents are required; push is silently skipped until they are.
+    apns_key_id: str | None = None
+    apns_team_id: str | None = None
+    apns_auth_key: str | None = None  # contents of the .p8 (PEM); "\n" escapes are accepted
+    apns_bundle_id: str = "io.buildly.forgecommunicator"
     
     # CORS (for API access if needed)
     cors_origins: list[str] = ["http://localhost:3000", "http://localhost:8000"]
@@ -261,6 +270,10 @@ class Settings(BaseSettings):
     @property
     def push_enabled(self) -> bool:
         return bool(self.vapid_public_key and self.vapid_private_key)
+
+    @property
+    def apns_enabled(self) -> bool:
+        return bool(self.apns_key_id and self.apns_team_id and self.apns_auth_key)
     
     @property
     def slack_enabled(self) -> bool:

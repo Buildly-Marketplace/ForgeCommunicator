@@ -330,76 +330,28 @@ async def send_message(
     async def _send_push_notifications():
         """Background task for push notifications — uses its own DB session."""
         from app.db import async_session_maker
-        from app.services.push import push_service
-        from app.models.user import User
-        from app.models.workspace import Workspace
-        import re
         import logging
-        push_logger = logging.getLogger(__name__ + ".push_bg")
 
         try:
             async with async_session_maker() as bg_db:
-                # Check if this is a DM channel
-                if channel.is_dm:
-                    ws_result = await bg_db.execute(
-                        select(Workspace.name).where(Workspace.id == workspace_id)
-                    )
-                    workspace_name = ws_result.scalar_one_or_none() or "Message"
+                # Push notifications (DMs, @mentions, opted-in members) for web push
+                # and the native apps. Shared with the mobile API, Slack and agents.
+                from app.services.message_notifications import (
+                    MENTION_PATTERN,
+                    notify_message_recipients,
+                )
 
-                    result = await bg_db.execute(
-                        select(ChannelMembership.user_id)
-                        .where(
-                            ChannelMembership.channel_id == channel_id,
-                            ChannelMembership.user_id != user.id,
-                        )
-                    )
-                    recipient_ids = [row[0] for row in result.fetchall()]
+                await notify_message_recipients(
+                    message_id=message.id,
+                    channel_id=channel_id,
+                    workspace_id=workspace_id,
+                    sender_user_id=user.id,
+                    sender_name=user.display_name,
+                    body=body,
+                    parent_id=parent_id,
+                )
 
-                    push_logger.info("DM by user %s to channel %s, notifying %d recipients",
-                                     user.id, channel_id, len(recipient_ids))
-
-                    for recipient_id in recipient_ids:
-                        await push_service.notify_dm(
-                            db=bg_db,
-                            recipient_user_id=recipient_id,
-                            sender_name=user.display_name,
-                            workspace_id=workspace_id,
-                            channel_id=channel_id,
-                            message_preview=body[:100],
-                            workspace_name=workspace_name,
-                            message_id=message.id,
-                        )
-
-                # @mentions
-                mention_pattern = re.compile(r'@(\w+(?:\s+\w+)?)', re.IGNORECASE)
-                mentions = mention_pattern.findall(body)
-                mentioned_user_ids: set[int] = set()
-
-                if mentions:
-                    for mention_name in mentions:
-                        result = await bg_db.execute(
-                            select(User)
-                            .join(Membership, Membership.user_id == User.id)
-                            .where(
-                                Membership.workspace_id == workspace_id,
-                                User.display_name.ilike(f"%{mention_name}%"),
-                                User.id != user.id,
-                            )
-                        )
-                        mentioned_user = result.scalar_one_or_none()
-
-                        if mentioned_user:
-                            mentioned_user_ids.add(mentioned_user.id)
-                            await push_service.notify_mention(
-                                db=bg_db,
-                                mentioned_user_id=mentioned_user.id,
-                                sender_name=user.display_name,
-                                channel_name=channel.display_name,
-                                workspace_id=workspace_id,
-                                channel_id=channel_id,
-                                message_preview=body[:100],
-                                message_id=message.id,
-                            )
+                mentions = MENTION_PATTERN.findall(body)
 
                 # AI agent mentions
                 for mention_name in mentions:
@@ -424,31 +376,6 @@ async def send_message(
                                 user_message=body,
                                 user_name=user.display_name,
                             )
-                        )
-
-                # Notify members who opted in to all channel messages (non-DM top-level only)
-                if not channel.is_dm and not parent_id:
-                    result = await bg_db.execute(
-                        select(Membership).where(
-                            Membership.workspace_id == workspace_id,
-                            Membership.notify_all_messages == True,  # noqa: E712
-                            Membership.user_id != user.id,
-                        )
-                    )
-                    all_msg_members = result.scalars().all()
-
-                    for member in all_msg_members:
-                        if member.user_id in mentioned_user_ids:
-                            continue
-                        await push_service.notify_channel_message(
-                            db=bg_db,
-                            user_id=member.user_id,
-                            sender_name=user.display_name,
-                            channel_name=channel.display_name,
-                            workspace_id=workspace_id,
-                            channel_id=channel_id,
-                            message_preview=body[:100],
-                            message_id=message.id,
                         )
         except Exception as e:
             logging.getLogger(__name__).error(f"Background push notification error: {e}")

@@ -852,6 +852,7 @@ async def slack_webhook(
             # conversation lists and drives unread counts. Only store once per
             # external_message_id to avoid duplicates on webhook retries.
             stored_message = None
+            pending_notification = None
             if bridge and message_ts:
                 existing = await db.execute(
                     select(Message).where(
@@ -880,6 +881,22 @@ async def slack_webhook(
                     )
                     db.add(stored_message)
                     await db.flush()  # get stored_message.id before using it below
+
+                    # Remember what to notify about; sent after the commit below so
+                    # recipients never get a push for a message that failed to save.
+                    forge_workspace_id = (
+                        await db.execute(
+                            select(Channel.workspace_id).where(Channel.id == bridge.channel_id)
+                        )
+                    ).scalar_one_or_none()
+                    pending_notification = dict(
+                        message_id=stored_message.id,
+                        channel_id=bridge.channel_id,
+                        workspace_id=forge_workspace_id,
+                        sender_user_id=None,
+                        sender_name=sender_name,
+                        body=message_text,
+                    )
 
             for integration in integrations:
                 prefs = integration.notification_preferences or {}
@@ -936,6 +953,13 @@ async def slack_webhook(
                     db.add(notification)
 
             await db.commit()
+
+            # Push to the Forge users in the bridged channel (DMs always; channels
+            # per their notification settings) on web and native apps.
+            if pending_notification and pending_notification["workspace_id"] is not None:
+                from app.services.message_notifications import schedule_message_notifications
+
+                schedule_message_notifications(**pending_notification)
 
     return JSONResponse({"status": "ok"})
 
