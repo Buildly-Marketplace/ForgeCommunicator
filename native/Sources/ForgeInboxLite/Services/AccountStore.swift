@@ -30,6 +30,14 @@ final class AccountStore: ObservableObject {
                     .sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
 
                 self.selectedAccountID = config.selectedAccountID ?? self.accounts.first?.id
+
+                #if os(iOS)
+                // The native messenger is the point of the iPhone/iPad app, so a
+                // fresh install goes straight to its sign-in screen.
+                if !self.accounts.contains(where: { $0.type == .communicator }) {
+                    self.addAccount(type: .communicator, displayName: "Forge")
+                }
+                #endif
             } catch {
                 self.accounts = []
                 self.selectedAccountID = nil

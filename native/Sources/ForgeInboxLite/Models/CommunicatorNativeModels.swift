@@ -73,6 +73,7 @@ struct CommunicatorConversation: Codable, Identifiable, Equatable {
     let isDM: Bool
     var unreadCount: Int
     let bridgedPlatform: String?
+    let bridgedOrg: String?
     let lastMessage: CommunicatorConversationMessage?
     let members: [CommunicatorUserProfile]
 
@@ -86,6 +87,7 @@ struct CommunicatorConversation: Codable, Identifiable, Equatable {
         case isDM = "is_dm"
         case unreadCount = "unread_count"
         case bridgedPlatform = "bridged_platform"
+        case bridgedOrg = "bridged_org"
         case lastMessage = "last_message"
         case members
     }

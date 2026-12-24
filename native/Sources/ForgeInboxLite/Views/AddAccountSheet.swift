@@ -28,6 +28,15 @@ struct AddAccountSheet: View {
         _displayName = State(initialValue: initialName)
     }
 
+    /// iPhone/iPad reach the Forge server through the native Messages tab.
+    private static var offeredTypes: [AccountType] {
+        #if os(iOS)
+        return AccountType.allCases.filter { $0 != .communicator }
+        #else
+        return AccountType.allCases
+        #endif
+    }
+
     private var canSave: Bool {
         !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -57,7 +66,7 @@ struct AddAccountSheet: View {
                             .foregroundStyle(.secondary)
 
                         Picker("Source Type", selection: $selectedType) {
-                            ForEach(AccountType.allCases) { type in
+                            ForEach(Self.offeredTypes) { type in
                                 Text(type.displayLabel).tag(type)
                             }
                         }

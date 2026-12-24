@@ -9,6 +9,16 @@ struct ForgeCommunicatorShellView: View {
     @State private var showingSourceDetail = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
+    /// On iPhone/iPad the Forge server is the native Messages tab, so it is not
+    /// offered here as a web view.
+    private var visibleSources: [Source] {
+        #if os(iOS)
+        return store.sources.filter { $0.type != .communicator }
+        #else
+        return store.sources
+        #endif
+    }
+
     /// Side-by-side sidebar + content on Mac and iPad; list-then-push on iPhone.
     private var usesStackNavigation: Bool {
         #if os(iOS)
@@ -82,13 +92,13 @@ struct ForgeCommunicatorShellView: View {
             VStack(spacing: 0) {
                 sidebarHeader
 
-                if store.sources.isEmpty && usesStackNavigation {
+                if visibleSources.isEmpty && usesStackNavigation {
                     emptyState
                 }
 
                 ScrollView {
                     VStack(spacing: 4) {
-                        ForEach(store.sources) { source in
+                        ForEach(visibleSources) { source in
                             sourceRow(source)
                                 .onTapGesture {
                                     store.selectAccount(id: source.id)
@@ -123,7 +133,7 @@ struct ForgeCommunicatorShellView: View {
 
     private var detailColumn: some View {
         Group {
-            if let source = store.selectedSource ?? store.sources.first {
+            if let source = visibleSources.first(where: { $0.id == store.selectedSourceID }) ?? visibleSources.first {
                 providerView(for: source)
                     .id("source-\(source.id.uuidString)")
                     .onAppear {
@@ -176,7 +186,7 @@ struct ForgeCommunicatorShellView: View {
             Text("No sources configured")
                 .font(.headline)
                 .foregroundStyle(.white)
-            Text("Add WhatsApp, Telegram, Signal, or a Forge server with the + button.")
+            Text("Add WhatsApp, Telegram, Signal or IRC with the + button.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

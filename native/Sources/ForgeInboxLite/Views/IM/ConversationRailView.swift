@@ -13,6 +13,10 @@ struct ConversationRailView: View {
     @State private var searchText: String = ""
     @State private var shimmerPhase = false
     @State private var collapsedGroups: Set<String> = []
+    /// Slack/Discord folders start closed; this holds the ones opened.
+    @State private var expandedBridges: Set<String> = []
+    /// Bridged platform ("slack", ...) whose button is selected; nil shows Forge.
+    @State private var selectedBridge: String? = nil
     @State private var showNewDM = false
 
     // Web source (WA/Telegram) unread tracking
@@ -32,7 +36,7 @@ struct ConversationRailView: View {
     }
 
     private var unreadConversations: [CommunicatorConversation] {
-        filteredConversations.filter { $0.unreadCount > 0 }
+        filteredConversations.filter { $0.unreadCount > 0 && $0.bridgedPlatform == nil }
     }
 
     private var channelConversations: [CommunicatorConversation] {
@@ -45,22 +49,23 @@ struct ConversationRailView: View {
 
     /// Bridged (Slack/Discord) conversations get their own folder, like the web sidebar.
     private var bridgedConversations: [CommunicatorConversation] {
-        filteredConversations.filter { $0.unreadCount == 0 && $0.bridgedPlatform != nil }
+        filteredConversations.filter { $0.bridgedPlatform?.lowercased() == selectedBridge }
     }
 
-    private func groupedByPlatform(_ convos: [CommunicatorConversation]) -> [(String, [CommunicatorConversation])] {
-        var result: [(String, [CommunicatorConversation])] = []
-        var seen: [String: Int] = [:]
-        for c in convos {
-            let key = (c.bridgedPlatform ?? "bridged").capitalized
-            if let idx = seen[key] {
-                result[idx].1.append(c)
-            } else {
-                seen[key] = result.count
-                result.append((key, [c]))
-            }
-        }
-        return result
+    private var bridgePlatforms: [String] {
+        Set(store.conversations.compactMap { $0.bridgedPlatform?.lowercased() }).sorted()
+    }
+
+    /// The organization a bridged conversation belongs to.
+    private func orgName(_ c: CommunicatorConversation) -> String {
+        if let org = c.bridgedOrg, !org.isEmpty { return org }
+        return c.workspaceName.isEmpty ? "Unknown" : c.workspaceName
+    }
+
+    private func groupedByOrg(_ convos: [CommunicatorConversation]) -> [(String, [CommunicatorConversation])] {
+        Dictionary(grouping: convos, by: orgName)
+            .sorted { $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending }
+            .map { ($0.key, $0.value) }
     }
 
     private func groupedByWorkspace(_ convos: [CommunicatorConversation]) -> [(String, [CommunicatorConversation])] {
@@ -203,9 +208,10 @@ struct ConversationRailView: View {
                     ForEach(accountStore.accounts) { source in
                         SourcePillButton(
                             source: source,
-                            isSelected: selectedSourceID == source.id,
+                            isSelected: selectedBridge == nil && selectedSourceID == source.id,
                             webUnreadCount: webUnreadBySourceID[source.id],
                             onTap: {
+                                selectedBridge = nil
                                 selectedSourceID = source.id
                                 if source.type != .communicator {
                                     NotificationCenter.default.post(
@@ -216,6 +222,10 @@ struct ConversationRailView: View {
                                 }
                             }
                         )
+                    }
+
+                    ForEach(bridgePlatforms, id: \.self) { platform in
+                        bridgePill(platform)
                     }
 
                     Button(action: onOpenSettings) {
@@ -275,7 +285,7 @@ struct ConversationRailView: View {
     private var conversationList: some View {
         Group {
             // Bug 6: non-communicator sources don't have a conversation API
-            if selectedSourceIsNonCommunicator {
+            if selectedBridge == nil && selectedSourceIsNonCommunicator {
                 VStack(spacing: 16) {
                     Image(systemName: "safari")
                         .font(.system(size: 32))
@@ -336,83 +346,83 @@ struct ConversationRailView: View {
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        // Bug 3: grouped structure
-                        // 1. Unread (non-collapsible)
-                        if !unreadConversations.isEmpty {
-                            Section {
-                                ForEach(unreadConversations) { conversation in
-                                    RailConversationRow(
-                                        conversation: conversation,
-                                        isSelected: store.selectedConversationID == conversation.channelID,
-                                        onTap: { onOpenConversation(conversation) }
-                                    )
+                        if selectedBridge != nil {
+                            // Bridged platform: one folder per organization
+                            ForEach(groupedByOrg(bridgedConversations), id: \.0) { (org, orgConvos) in
+                                let orgKey = "\(selectedBridge ?? "")-\(org)"
+                                Section {
+                                    if isBridgeOpen(orgKey) {
+                                        ForEach(orgConvos) { conversation in
+                                            RailConversationRow(
+                                                conversation: conversation,
+                                                isSelected: store.selectedConversationID == conversation.channelID,
+                                                onTap: { onOpenConversation(conversation) }
+                                            )
+                                        }
+                                    }
+                                } header: {
+                                    bridgeHeader(org, key: orgKey, convos: orgConvos, indent: 0)
                                 }
-                            } header: {
-                                railSectionHeader("Unread", collapsible: false, groupKey: "unread")
                             }
-                        }
-
-                        // 2. Channels grouped by workspace
-                        let channelGroups = groupedByWorkspace(channelConversations)
-                        ForEach(channelGroups, id: \.0) { (workspace, convos) in
-                            let key = "channel-\(workspace)"
-                            let collapsed = collapsedGroups.contains(key)
-                            Section {
-                                if !collapsed {
-                                    ForEach(convos) { conversation in
+                        } else {
+                            // Bug 3: grouped structure
+                            // 1. Unread (non-collapsible)
+                            if !unreadConversations.isEmpty {
+                                Section {
+                                    ForEach(unreadConversations) { conversation in
                                         RailConversationRow(
                                             conversation: conversation,
                                             isSelected: store.selectedConversationID == conversation.channelID,
                                             onTap: { onOpenConversation(conversation) }
                                         )
                                     }
+                                } header: {
+                                    railSectionHeader("Unread", collapsible: false, groupKey: "unread")
                                 }
-                            } header: {
-                                railSectionHeader("# \(workspace)", collapsible: true, groupKey: key)
                             }
-                        }
 
-                        // 3. Direct Messages grouped by workspace
-                        let dmGroups = groupedByWorkspace(dmConversations)
-                        ForEach(dmGroups, id: \.0) { (workspace, convos) in
-                            let key = "dm-\(workspace)"
-                            let collapsed = collapsedGroups.contains(key)
-                            Section {
-                                if !collapsed {
-                                    ForEach(convos) { conversation in
-                                        RailConversationRow(
-                                            conversation: conversation,
-                                            isSelected: store.selectedConversationID == conversation.channelID,
-                                            onTap: { onOpenConversation(conversation) }
-                                        )
+                            // 2. Channels grouped by workspace
+                            let channelGroups = groupedByWorkspace(channelConversations)
+                            ForEach(channelGroups, id: \.0) { (workspace, convos) in
+                                let key = "channel-\(workspace)"
+                                let collapsed = collapsedGroups.contains(key)
+                                Section {
+                                    if !collapsed {
+                                        ForEach(convos) { conversation in
+                                            RailConversationRow(
+                                                conversation: conversation,
+                                                isSelected: store.selectedConversationID == conversation.channelID,
+                                                onTap: { onOpenConversation(conversation) }
+                                            )
+                                        }
                                     }
+                                } header: {
+                                    railSectionHeader("# \(workspace)", collapsible: true, groupKey: key)
                                 }
-                            } header: {
-                                railSectionHeader("@ \(workspace)", collapsible: true, groupKey: key)
                             }
-                        }
 
-                        // 4. Bridged sources (Slack/Discord) each get their own folder
-                        let bridgeGroups = groupedByPlatform(bridgedConversations)
-                        ForEach(bridgeGroups, id: \.0) { (platform, convos) in
-                            let key = "bridge-\(platform)"
-                            let collapsed = collapsedGroups.contains(key)
-                            Section {
-                                if !collapsed {
-                                    ForEach(convos) { conversation in
-                                        RailConversationRow(
-                                            conversation: conversation,
-                                            isSelected: store.selectedConversationID == conversation.channelID,
-                                            onTap: { onOpenConversation(conversation) }
-                                        )
+                            // 3. Direct Messages grouped by workspace
+                            let dmGroups = groupedByWorkspace(dmConversations)
+                            ForEach(dmGroups, id: \.0) { (workspace, convos) in
+                                let key = "dm-\(workspace)"
+                                let collapsed = collapsedGroups.contains(key)
+                                Section {
+                                    if !collapsed {
+                                        ForEach(convos) { conversation in
+                                            RailConversationRow(
+                                                conversation: conversation,
+                                                isSelected: store.selectedConversationID == conversation.channelID,
+                                                onTap: { onOpenConversation(conversation) }
+                                            )
+                                        }
                                     }
+                                } header: {
+                                    railSectionHeader("@ \(workspace)", collapsible: true, groupKey: key)
                                 }
-                            } header: {
-                                railSectionHeader("⇄ \(platform)", collapsible: true, groupKey: key)
                             }
                         }
 
-                        if filteredConversations.isEmpty {
+                        if (selectedBridge == nil ? filteredConversations.filter { $0.bridgedPlatform == nil } : bridgedConversations).isEmpty {
                             Text(searchText.isEmpty ? "No conversations" : "No results")
                                 .font(.system(size: 11))
                                 .foregroundColor(ForgeTheme.silver.opacity(0.4))
@@ -425,6 +435,78 @@ struct ConversationRailView: View {
                 .background(ForgeTheme.dark900)
             }
         }
+    }
+
+    private func bridgePill(_ platform: String) -> some View {
+        let isSelected = selectedBridge == platform
+        let unread = store.conversations
+            .filter { $0.bridgedPlatform?.lowercased() == platform }
+            .reduce(0) { $0 + $1.unreadCount }
+        return Button { selectedBridge = platform } label: {
+            Text(platform.capitalized)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(isSelected ? .white : ForgeTheme.silver.opacity(0.7))
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(isSelected ? ForgeTheme.violet : ForgeTheme.dark700.opacity(0.5))
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(ForgeTheme.glassBorder, lineWidth: 1))
+                .overlay(alignment: .topTrailing) {
+                    if unread > 0 {
+                        Text(unread > 99 ? "99+" : "\(unread)")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 14, minHeight: 14)
+                            .background(ForgeTheme.coral)
+                            .clipShape(Capsule())
+                            .offset(x: 4, y: -4)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Searching opens every folder so that matches are visible.
+    private func isBridgeOpen(_ key: String) -> Bool {
+        !searchText.isEmpty || expandedBridges.contains(key)
+    }
+
+    private func bridgeHeader(_ title: String, key: String, convos: [CommunicatorConversation], indent: CGFloat) -> some View {
+        let unread = convos.reduce(0) { $0 + $1.unreadCount }
+        return Button {
+            if expandedBridges.contains(key) {
+                expandedBridges.remove(key)
+            } else {
+                expandedBridges.insert(key)
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: isBridgeOpen(key) ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 8))
+                Text(title.uppercased())
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(0.8)
+                    .lineLimit(1)
+                Spacer()
+                if unread > 0 {
+                    Text("\(unread)")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(ForgeTheme.primary))
+                }
+            }
+            .foregroundColor(ForgeTheme.silver.opacity(unread > 0 ? 0.95 : 0.55))
+            .padding(.leading, 12 + indent)
+            .padding(.trailing, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(ForgeTheme.dark900)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func railSectionHeader(_ title: String, collapsible: Bool, groupKey: String) -> some View {
