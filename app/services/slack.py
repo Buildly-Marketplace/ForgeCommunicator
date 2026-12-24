@@ -35,6 +35,8 @@ class SlackService:
         "groups:read",          # Read private channel info
         "im:read",              # Read DMs
         "mpim:read",            # Read group DMs
+        "channels:history",     # Receive public channel messages
+        "groups:history",       # Receive private channel messages
         "im:history",           # Read DM history (for context)
         "mpim:history",         # Read group DM history
     ]

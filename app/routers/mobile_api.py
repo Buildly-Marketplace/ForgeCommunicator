@@ -253,6 +253,7 @@ class ConversationPreview(BaseModel):
     unread_count: int = 0
     members: list[UserResponse] = []
     bridged_platform: str | None = None  # "slack" or "discord" if bridged
+    bridged_org: str | None = None  # Slack team the conversation comes from
 
 
 # ---------------------------------------------------------------------------
@@ -685,6 +686,14 @@ async def list_conversations(
     )
     bridge_map = {row.channel_id: row.platform for row in bridge_result.all()}
 
+    # Name of the external organization behind each bridge, for client folders.
+    org_result = await db.execute(
+        select(BridgedChannel.channel_id, ExternalIntegration.external_team_name)
+        .join(ExternalIntegration, ExternalIntegration.id == BridgedChannel.integration_id)
+        .where(BridgedChannel.channel_id.in_(channel_ids), BridgedChannel.is_active == True)
+    )
+    org_map = {row.channel_id: row.external_team_name for row in org_result.all()}
+
     previews = []
     for ch, ws_name in rows:
         # Last message
@@ -764,6 +773,7 @@ async def list_conversations(
             unread_count=unread,
             members=members,
             bridged_platform=bridged_platform,
+            bridged_org=org_map.get(ch.id),
         ))
 
     # Sort by last message time (most recent first)

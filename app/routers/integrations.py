@@ -844,9 +844,10 @@ async def slack_webhook(
                     BridgedChannel.external_channel_id == slack_channel_id,
                     BridgedChannel.is_active == True,
                     BridgedChannel.platform == BridgePlatform.slack,
-                )
+                ).order_by(BridgedChannel.id)
             )
-            bridge = bridge_result.scalar_one_or_none()
+            # Several users may have bridged the same Slack channel.
+            bridge = bridge_result.scalars().first()
 
             # Store the message in the Forge Message table so it appears in
             # conversation lists and drives unread counts. Only store once per
