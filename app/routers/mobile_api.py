@@ -26,6 +26,7 @@ from app.db import async_session_maker, get_db
 from app.deps import DBSession
 from app.models.channel import Channel
 from app.models.device_token import DeviceToken
+from app.models.external_integration import ExternalIntegration
 from app.models.membership import ChannelMembership, Membership, MembershipRole
 from app.models.message import Message
 from app.models.reaction import MessageReaction

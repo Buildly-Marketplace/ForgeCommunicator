@@ -27,6 +27,9 @@ class _Result:
     def all(self):
         return self._value or []
 
+    def scalars(self):
+        return SimpleNamespace(all=lambda: [])
+
 
 class FakeDB:
     """Returns pre-scripted results, in order, for each execute() call."""
@@ -133,3 +136,20 @@ def test_send_message_blocked_for_private_non_member():
         run(mobile_api.send_message(1, 2, USER, body, db))
     assert e.value.status_code == 403
     assert db.added == []
+
+
+def test_conversation_list_includes_bridged_org():
+    """Regression: the list endpoint raised NameError in production."""
+    ch = SimpleNamespace(id=2, workspace_id=1, name="SLACK:general",
+                         display_name="SLACK:general", is_dm=False)
+    db = FakeDB(
+        [(ch, "Forge WS")],
+        [SimpleNamespace(channel_id=2, platform="slack")],
+        [SimpleNamespace(channel_id=2, external_team_name="Acme")],
+        None,  # last message
+        None,  # membership
+        [],  # members
+    )
+    previews = run(mobile_api.list_conversations(USER, db, include_channels=True))
+    assert previews[0].bridged_org == "Acme"
+    assert previews[0].name == "general"
