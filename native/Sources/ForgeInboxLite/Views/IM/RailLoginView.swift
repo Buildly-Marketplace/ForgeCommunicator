@@ -34,12 +34,20 @@ struct RailLoginView: View {
                         text: $store.email,
                         systemImage: "envelope"
                     )
+                    .onSubmit { Task { await store.signIn() } }
+                    #if os(iOS)
+                    .keyboardType(.emailAddress)
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                    #endif
 
                     secureLoginField(
                         placeholder: "Password",
                         text: $store.password,
                         systemImage: "lock"
                     )
+                    .onSubmit { Task { await store.signIn() } }
+                    .submitLabel(.go)
                 }
 
                 // Error
@@ -67,9 +75,11 @@ struct RailLoginView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 34)
+                    // Inside the label so the whole bar is tappable, not just the text.
+                    .background(ForgeTheme.primary)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .background(ForgeTheme.primary)
                 .foregroundStyle(.white)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .disabled(store.isLoading || store.serverURL.isEmpty || store.email.isEmpty || store.password.isEmpty)
@@ -93,6 +103,7 @@ struct RailLoginView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 34)
+                    .contentShape(Rectangle())
                     .foregroundStyle(ForgeTheme.white)
                     .background(ForgeTheme.dark700.opacity(0.7))
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))

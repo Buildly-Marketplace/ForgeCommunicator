@@ -77,7 +77,10 @@ struct RailHostView: View {
     }
 
     private func startStore(for source: Source) {
-        let s = NativeCommunicatorStore(source: source)
+        // Without this the session token is never saved and every launch asks to sign in.
+        let s = NativeCommunicatorStore(source: source) { [accountStore] config in
+            accountStore.updateSourceProviderConfig(id: source.id, providerConfig: config)
+        }
         communicatorStore = s
         s.onAppear()
         onStoreReady?(s)
