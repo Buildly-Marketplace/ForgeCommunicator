@@ -118,6 +118,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         railController.createAndShow()
     }
 
+    /// The rail and chat are panels, so hiding the workspace window must not quit.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
     func applicationDidBecomeActive(_ notification: Notification) {
         // Badge count is managed by NativeCommunicatorStore.refreshAll and markRead(for:).
         // Do not zero it here — that would clear unread counts that haven't been read yet.
