@@ -2,6 +2,11 @@ import Foundation
 
 @MainActor
 final class AccountStore: ObservableObject {
+    /// One copy for every window. Separate copies overwrote each other's saves,
+    /// which could erase the saved sign-in.
+    static let shared = AccountStore()
+    private var addedDefaultSource = false
+
     @Published private(set) var accounts: [Account] = []
     @Published var selectedAccountID: UUID?
     @Published var lastError: String?
@@ -31,13 +36,11 @@ final class AccountStore: ObservableObject {
 
                 self.selectedAccountID = config.selectedAccountID ?? self.accounts.first?.id
 
-                #if os(iOS)
-                // The native messenger is the point of the iPhone/iPad app, so a
-                // fresh install goes straight to its sign-in screen.
-                if !self.accounts.contains(where: { $0.type == .communicator }) {
+                // A fresh install goes straight to the native sign-in screen.
+                if !self.addedDefaultSource, !self.accounts.contains(where: { $0.type == .communicator }) {
+                    self.addedDefaultSource = true
                     self.addAccount(type: .communicator, displayName: "Forge")
                 }
-                #endif
             } catch {
                 self.accounts = []
                 self.selectedAccountID = nil

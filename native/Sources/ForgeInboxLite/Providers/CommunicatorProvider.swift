@@ -37,7 +37,12 @@ private struct CommunicatorSourceView: View {
                 Button("Connect") {
                     let trimmed = serverURLText.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard let target = workspaceURL(from: trimmed) else { return }
-                    let encoded = try? JSONEncoder().encode(CommunicatorSourceConfig(serverURL: trimmed))
+                    let encoded = try? JSONEncoder().encode(CommunicatorSourceConfig(
+                        serverURL: trimmed,
+                        // Keep the saved sign-in unless the server changes.
+                        mobileAccessToken: trimmed == source.communicatorConfig().serverURL
+                            ? source.communicatorConfig().mobileAccessToken : nil
+                    ))
                     onProviderConfigUpdate?(encoded)
                     webView.load(URLRequest(url: target))
                 }

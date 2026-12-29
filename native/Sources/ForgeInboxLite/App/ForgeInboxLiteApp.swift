@@ -183,7 +183,8 @@ struct ForgeInboxLiteApp: App {
 
     var body: some Scene {
         // Full workspace window — not shown by default, opened on demand via menu or settings.
-        WindowGroup {
+        // `Window`, not `WindowGroup`: there is only ever one of these.
+        Window("Forge Sources", id: "workspace") {
             ForgeCommunicatorShellView()
                 .frame(minWidth: 980, minHeight: 620)
         }

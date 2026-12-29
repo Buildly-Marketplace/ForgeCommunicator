@@ -25,7 +25,7 @@ struct RailHostView: View {
     /// added one on another screen).
     var reloadToken: Int = 0
 
-    @StateObject private var accountStore = AccountStore()
+    @StateObject private var accountStore = AccountStore.shared
     @State private var communicatorStore: NativeCommunicatorStore?
 
     var body: some View {
@@ -63,7 +63,7 @@ struct RailHostView: View {
         }
         .onAppear { accountStore.load() }
         .onChange(of: reloadToken) { _ in accountStore.load() }
-        .onChange(of: accountStore.accounts) { accounts in
+        .onReceive(accountStore.$accounts) { accounts in
             guard communicatorStore == nil else { return }
             if let source = accounts.first(where: { $0.type == .communicator }) {
                 startStore(for: source)

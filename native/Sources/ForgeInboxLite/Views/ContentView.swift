@@ -9,7 +9,7 @@ struct ContentView: View {
         var id: UUID { accountID }
     }
 
-    @StateObject private var store = AccountStore()
+    @StateObject private var store = AccountStore.shared
     @State private var webSessionManager = WebSessionManager()
 
     @State private var showingAddSheet = false

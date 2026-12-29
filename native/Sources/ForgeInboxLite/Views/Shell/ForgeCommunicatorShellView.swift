@@ -2,21 +2,17 @@ import SwiftUI
 import WebKit
 
 struct ForgeCommunicatorShellView: View {
-    @StateObject private var store = AccountStore()
+    @StateObject private var store = AccountStore.shared
     @State private var webSessionManager = WebSessionManager()
     @State private var showingAddSheet = false
     /// iPhone (compact width): whether the selected source is pushed full-screen.
     @State private var showingSourceDetail = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    /// On iPhone/iPad the Forge server is the native Messages tab, so it is not
-    /// offered here as a web view.
+    /// The Forge server is the native messenger, so it is not offered here as a
+    /// web view.
     private var visibleSources: [Source] {
-        #if os(iOS)
         return store.sources.filter { $0.type != .communicator }
-        #else
-        return store.sources
-        #endif
     }
 
     /// Side-by-side sidebar + content on Mac and iPad; list-then-push on iPhone.

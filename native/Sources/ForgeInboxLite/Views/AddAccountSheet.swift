@@ -28,13 +28,9 @@ struct AddAccountSheet: View {
         _displayName = State(initialValue: initialName)
     }
 
-    /// iPhone/iPad reach the Forge server through the native Messages tab.
+    /// The Forge server is reached through the native messenger.
     private static var offeredTypes: [AccountType] {
-        #if os(iOS)
         return AccountType.allCases.filter { $0 != .communicator }
-        #else
-        return AccountType.allCases
-        #endif
     }
 
     private var canSave: Bool {
