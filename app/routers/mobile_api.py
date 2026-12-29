@@ -74,7 +74,9 @@ async def get_mobile_user(
         session = result.scalar_one_or_none()
         if not session or not session.is_valid() or not session.user or not session.user.is_active:
             raise HTTPException(status_code=401, detail="Invalid or expired token")
-        session.last_used_at = datetime.now(timezone.utc)
+        # Native apps stay signed in while in use (30-day sliding window).
+        session.is_pwa = True
+        session.refresh()
         session.user.update_last_seen()
         await db.commit()
         return session.user
